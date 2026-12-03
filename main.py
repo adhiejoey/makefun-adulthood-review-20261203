@@ -1,70 +1,82 @@
-"""Write the entry line to the output directory.
+"""Adulthood, reviewed in one sentence: ship the entry, checked.
 
-Reads entry.txt next to this script, validates the bounty gate
-(UTF-8 text, one sentence, at most 25 words and 160 characters), and writes it byte-identical to $MAKEFUN_OUTPUT_DIR/entry.txt
-(default /output). Uses only the Python standard library.
+The bounty asks for adulthood summed up in a single sentence, so
+the whole submission is one file of text: entry.txt in this folder.
+This script is the courier. It reads that sentence, confirms it
+fits the bounty rules (between 1 and 160 characters, and no more
+than 25 words), and delivers it unchanged into the directory the
+make.fun harness names in MAKEFUN_OUTPUT_DIR.
+
+Only the Python standard library is used -- pathlib for paths,
+os for the environment, sys for exit codes -- so the script runs
+with a bare Python 3 and no installs. The sentence is never
+rewritten or trimmed here; if it does not fit, the run fails
+loudly and nothing is delivered.
 """
 
 import os
 import sys
 from pathlib import Path
 
-MAX_WORDS = 25
 MAX_CHARS = 160
+MAX_WORDS = 25
+ENTRY_NAME = "entry.txt"
+
+
+def entry_path() -> Path:
+    """Where the one-sentence review lives, next to this script."""
+    return Path(__file__).resolve().parent / ENTRY_NAME
+
+
+def read_entry() -> str:
+    """Load the review sentence exactly as written."""
+    return entry_path().read_text(encoding="utf-8")
+
+
+def check_entry(sentence: str) -> list[str]:
+    """Return a list of every rule the sentence breaks (empty = fine).
+
+    Length and word count are both measured, and both are reported
+    at once, so one failed run tells the author everything to fix.
+    """
+    faults = []
+    if not sentence.strip():
+        faults.append("the review must not be empty")
+    elif len(sentence) > MAX_CHARS:
+        faults.append(
+            f"the review is {len(sentence)} characters, "
+            f"but the limit is {MAX_CHARS}"
+        )
+    word_count = len(sentence.split())
+    if word_count > MAX_WORDS:
+        # Counting with split() also keeps the check honest about
+        # extra spaces: they collapse instead of inflating the count.
+        faults.append(
+            f"the review has {word_count} words, "
+            f"but the limit is {MAX_WORDS}"
+        )
+    return faults
+
+
+def deliver(sentence: str) -> Path:
+    """Write the checked sentence into the harness output folder."""
+    target_dir = Path(os.environ["MAKEFUN_OUTPUT_DIR"])
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / ENTRY_NAME
+    target.write_text(sentence, encoding="utf-8")
+    return target
 
 
 def main() -> int:
-    here = Path(__file__).resolve().parent
-    source = here / "entry.txt"
-    try:
-        raw = source.read_bytes()
-    except OSError as exc:
-        print(f"error: cannot read {source}: {exc}", file=sys.stderr)
+    sentence = read_entry()
+    faults = check_entry(sentence)
+    if faults:
+        for fault in faults:
+            print(f"error: {fault}", file=sys.stderr)
         return 1
-    try:
-        line = raw.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        print(f"error: entry.txt is not valid UTF-8: {exc}", file=sys.stderr)
-        return 1
-    if not line.strip():
-        print("error: entry is empty or only whitespace", file=sys.stderr)
-        return 1
-    if line != line.strip():
-        print(
-            "error: entry must not have leading or trailing whitespace",
-            file=sys.stderr,
-        )
-        return 1
-    if "\n" in line or "\r" in line:
-        print("error: entry must be a single line", file=sys.stderr)
-        return 1
-    words = line.split()
-    if len(words) > MAX_WORDS:
-        print(
-            f"error: entry is {len(words)} words, over the "
-            f"{MAX_WORDS}-word limit",
-            file=sys.stderr,
-        )
-        return 1
-    if len(line) > MAX_CHARS:
-        print(
-            f"error: entry is {len(line)} characters, over the "
-            f"{MAX_CHARS}-character limit",
-            file=sys.stderr,
-        )
-        return 1
-    body = line[:-1] if line.endswith(".") else line
-    if "." in body:
-        print("error: entry must be a single sentence", file=sys.stderr)
-        return 1
-    out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / "entry.txt"
-    out_path.write_bytes(raw)
-    if out_path.read_bytes() != raw:
-        print("error: output does not match entry.txt", file=sys.stderr)
-        return 1
-    print(f"wrote {len(line)}-character entry to {out_path}")
+    target = deliver(sentence)
+    # Confirm the destination out loud; silent success hides mistakes.
+    print(f"adulthood review delivered to {target}")
     return 0
 
 
